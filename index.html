@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Abide</title>
+<meta name="description" content="Abide · 요 15:5 내 안에 거하라 · QT, 성경 읽기, 암송, 퀴즈, 선교회 일정">
+<meta name="theme-color" content="#FFC20E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Abide">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Noto+Sans+KR:wght@400;500;700&family=Noto+Sans+Myanmar:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Abide <span style="font-family:var(--font-body);font-size:12px;font-weight:500;opacity:.75">요 15:5 · 내 안에 거하라</span></div>
+  <div class="chips"><button class="chip" id="adminBtn" hidden>관리자</button><button class="chip" id="bigBtn" aria-pressed="false">큰 글씨</button></div>
+</header>
+<main id="main"><div class="wrap" id="view"><div class="loading">성경을 불러오는 중이에요…</div></div></main>
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="qt">오늘 QT</button>
+  <button role="tab" data-tab="read">읽기</button>
+  <button role="tab" data-tab="memo">암송</button>
+  <button role="tab" data-tab="quiz">퀴즈</button>
+  <button role="tab" data-tab="events">일정</button>
+</nav>
+<script src="config.js"></script>
+<script src="content.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
