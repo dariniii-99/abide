@@ -593,6 +593,19 @@ function signIn() {
   (isStandalone() ? AUTH.signInWithRedirect(p) : AUTH.signInWithPopup(p).catch(() => AUTH.signInWithRedirect(p)))
     .catch(e => { adminMsg = "로그인하지 못했어요. (" + ((e && e.code) || e) + ")"; rerender(); });
 }
+function pwSignIn(email, pw) {
+  if (!AUTH) return;
+  if (!email || !pw) { adminMsg = "이메일과 비밀번호를 넣어 주세요."; rerender(); return; }
+  AUTH.signInWithEmailAndPassword(email, pw).then(() => { adminMsg = ""; adminView = true; rerender(); })
+    .catch(e => { const c = (e && e.code) || ""; adminMsg = /wrong-password|invalid-credential|user-not-found|invalid-email|invalid-login/.test(c) ? "이메일이나 비밀번호가 맞지 않아요." : c === "auth/too-many-requests" ? "여러 번 틀려서 잠시 막혔어요. 조금 뒤 다시 해 주세요." : "로그인하지 못했어요. (" + (c || e) + ")"; rerender(); });
+}
+document.addEventListener("submit", e => {
+  if (!e.target.matches || !e.target.matches("[data-pwform]")) return;
+  e.preventDefault();
+  const em = document.getElementById("adEmail").value.trim(), pw = document.getElementById("adPw").value;
+  if (document.activeElement) document.activeElement.blur();
+  pwSignIn(em, pw);
+});
 function showAdminBtn() { const b = document.getElementById("adminBtn"); b.hidden = !(CLOUD === "on" || LOCAL_ADMIN); b.textContent = IS_ADMIN || LOCAL_ADMIN ? "관리자" : "로그인"; }
 
 /* ---------- 관리자 화면 ---------- */
@@ -648,7 +661,12 @@ function renderAdmin() {
       ${UID ? `<p class="hint">${esc(USER_EMAIL || "")} 로 로그인했어요. 내 QT·암송 기록이 이 계정에 저장돼서 다른 기기에서도 이어서 볼 수 있어요.</p>
         <p class="note">관리자 화면은 관리자로 등록된 계정만 열 수 있어요.</p><button class="btn" data-signout="1">로그아웃</button>`
       : `<p class="hint">구글 계정으로 로그인하면 내 QT·암송 기록을 다른 기기에서도 이어서 볼 수 있어요. 관리자는 로그인하면 공지와 일정을 올릴 수 있어요.</p>
-        <button class="btn primary" data-signin="1">구글로 로그인</button>`}
+        <button class="btn primary" data-signin="1">구글로 로그인</button>
+        <details${adminMsg ? " open" : ""} style="margin-top:6px"><summary class="hint" style="cursor:pointer">관리자 로그인 (이메일·비밀번호)</summary>
+          <form data-pwform="1" style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+            <input id="adEmail" type="email" autocomplete="username" placeholder="관리자 이메일" style="font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)">
+            <input id="adPw" type="password" autocomplete="current-password" placeholder="비밀번호" style="font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)">
+            <button class="btn primary" type="submit">로그인</button></form></details>`}
       ${adminMsg ? `<p class="note" style="color:var(--bad)">${esc(adminMsg)}</p>` : ""}</div>`;
     return;
   }
