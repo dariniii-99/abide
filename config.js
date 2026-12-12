@@ -4,6 +4,9 @@
 window.ABIDE_CONFIG = {
   firebase: null,
   // 예) firebase: { apiKey: "...", authDomain: "...", projectId: "...", appId: "..." },
-  admins: []
+  admins: [],
   // 예) admins: ["관리자이메일@gmail.com"]
+  // 말씀 도우미(AI 채팅) 서버 주소. 비워 두면 질문을 담아 Claude 앱을 열어요.
+  ai: { endpoint: "" }
+  // 예) ai: { endpoint: "https://abide-ai.이름.workers.dev" }
 };

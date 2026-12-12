@@ -185,7 +185,7 @@ async function renderRead() {
       <button class="chip" data-lang="ko" aria-pressed="${L.ko}">한국어 · 개역한글</button>
       <button class="chip" data-lang="en" aria-pressed="${L.en}">English · WEB</button>
       <button class="chip" data-lang="my" aria-pressed="${L.my}">မြန်မာ · Judson</button></div>`;
-  h += `<div class="card"><p class="hint" style="margin-bottom:4px">구절을 누르면 ${rich ? "쉬운 설명, " : ""}낱말 풀이와 암송·필사·복사 메뉴가 열려요.</p>`;
+  h += `<div class="card"><p class="hint" style="margin-bottom:4px">구절을 누르면 ${rich ? "쉬운 설명, " : ""}낱말 풀이, 말씀 물어보기와 암송·필사·복사 메뉴가 열려요.</p>`;
   for (const [n, ko, en, my] of verses) {
     const open = openVerse === n;
     const gl = Object.keys(GLOSS).filter(w => ko.includes(w));
@@ -206,7 +206,8 @@ async function renderRead() {
           <button data-addmemo="${n}">${S.memo[k] ? "암송 목록에 있어요" : "암송에 추가"}</button>
           <button data-copyverse="${n}">필사하기</button>
           <button data-clip="${n}">구절 복사</button>
-        </div></div>`;
+        </div>
+        <button class="ask-btn" data-ask="${n}">💬 이 말씀 물어보기</button></div>`;
     }
     h += `</div>`;
   }
@@ -217,6 +218,7 @@ async function renderRead() {
   }
   h += `<div class="bg-card"><h2>${BOOKS[b].ko}은 어떤 책인가요?</h2>${tri(INTRO[b], INTRO_EN[b], INTRO_MY[b], "p")}
     ${rich ? "" : `<p class="note">이 장의 구절별 쉬운 설명은 아직 준비 중이에요. 지금은 시편 23편에만 들어 있어요.</p>`}</div>`;
+  h += `<button class="btn" data-askch="1">💬 ${refName(b, c)}에 대해 물어보기</button>`;
   h += `<button class="btn ${isRead ? "" : "primary"}" data-markread="1">${isRead ? "✓ 다 읽은 장이에요 (취소하려면 누르세요)" : "이 장 다 읽었어요"}</button>`;
   h += `<p class="note">본문: 개역한글(1961, 저작권 만료) · World English Bible(퍼블릭 도메인) · Judson 1840(퍼블릭 도메인). 일부 구절은 번역본마다 절 나누기가 달라 비어 있을 수 있어요. 영어·미얀마어 설명은 AI 초안이라 검토가 필요해요.</p>`;
   view.innerHTML = h;
@@ -763,6 +765,8 @@ view.addEventListener("click", async e => {
   }
   else if (d.lang) { S.langs[d.lang] = !S.langs[d.lang]; if (!S.langs.ko && !S.langs.en && !S.langs.my) S.langs[d.lang] = true; }
   else if (d.verse) { openVerse = openVerse === Number(d.verse) ? null : Number(d.verse); }
+  else if (d.ask) { openChat(b, c, Number(d.ask)); return; }
+  else if (d.askch) { openChat(b, c, 0); return; }
   else if (d.addmemo) { if (await addMemo(b, c, Number(d.addmemo))) toast("암송 목록에 추가했어요"); }
   else if (d.clip) {
     const row = (await getCh(b, c)).find(x => x[0] === Number(d.clip));
@@ -903,3 +907,103 @@ if ("serviceWorker" in navigator) window.addEventListener("load", () => navigato
   render();
   initCloud();
 })();
+
+// ── 말씀 도우미 채팅: 구절을 눌러 "이 말씀 물어보기"를 누르면 아래에서 채팅 창이 열려요 ──
+// config.js의 ai.endpoint에 도우미 서버 주소가 있으면 앱 안에서 바로 답하고,
+// 비어 있으면 질문을 담아 Claude 앱(claude.ai)을 열어요.
+let chat = null; // { ref, passage, msgs: [{role, content}], busy }
+const AI_URL = ((window.ABIDE_CONFIG || {}).ai || {}).endpoint || "";
+const ASK_CHIPS = ["이 말씀이 무슨 뜻이에요?", "이 말씀의 배경을 알려 주세요", "오늘 내 삶에 어떻게 적용할 수 있을까요?"];
+
+async function openChat(b, c, v) {
+  const rows = await getCh(b, c);
+  let passage, ref;
+  if (v) {
+    const row = rows.find(x => x[0] === v);
+    ref = shortRef(b, c, v);
+    passage = `${ref} (개역한글) ${row[1]}` + (row[2] ? `\n${BOOKS[b].en || ""} ${c}:${v} (WEB) ${row[2]}` : "") + (row[3] ? `\n(Judson) ${row[3]}` : "");
+  } else {
+    ref = refName(b, c);
+    passage = `${ref} (개역한글)\n` + rows.map(r => r[0] + " " + r[1]).join("\n");
+    if (passage.length > 2900) passage = passage.slice(0, 2900) + " …";
+  }
+  chat = { ref, passage, msgs: [], busy: false };
+  renderChat();
+  setTimeout(() => { const i = document.getElementById("chatInput"); if (i) i.focus(); }, 50);
+}
+
+function renderChat() {
+  let el = document.getElementById("chatSheet");
+  if (!chat) { if (el) el.remove(); document.body.classList.remove("chat-open"); return; }
+  if (!el) { el = document.createElement("div"); el.id = "chatSheet"; el.className = "chat-wrap"; document.body.appendChild(el); bindChat(el); }
+  document.body.classList.add("chat-open");
+  const bubbles = chat.msgs.map(m => `<div class="bubble ${m.role === "user" ? "me" : "ai"}">${esc(m.content).replace(/\n/g, "<br>") || (chat.busy ? '<span class="dots">생각하는 중…</span>' : "")}</div>`).join("");
+  el.innerHTML = `<div class="chat-back" data-chatclose="1"></div>
+    <section class="chat" role="dialog" aria-label="말씀 도우미">
+      <div class="chat-head"><div><b>말씀 도우미</b><div class="hint">${esc(chat.ref)}</div></div><button class="chip" data-chatclose="1">닫기</button></div>
+      <div class="chat-body" id="chatBody">
+        ${chat.msgs.length ? bubbles : `<p class="hint">궁금한 것을 물어보세요. 예를 들면:</p>`}
+        ${chat.busy ? "" : `<div class="chat-chips">${(chat.msgs.length ? ["더 쉽게 설명해 주세요", "함께 읽을 구절을 알려 주세요"] : ASK_CHIPS).map(q => `<button class="chip" data-chatq="${esc(q)}">${esc(q)}</button>`).join("")}</div>`}
+      </div>
+      <form class="chat-form" id="chatForm">
+        <textarea id="chatInput" rows="1" placeholder="질문을 써 주세요" ${chat.busy ? "disabled" : ""}></textarea>
+        <button class="btn primary" type="submit" ${chat.busy ? "disabled" : ""}>${AI_URL ? "보내기" : "물어보기"}</button>
+      </form>
+      <p class="note chat-note">${AI_URL ? "AI가 만든 설명이라 틀릴 수 있어요. 중요한 것은 목회자와 함께 확인해요." : "Claude 앱이나 claude.ai가 열려요. Claude 계정이 있어야 해요."}</p>
+    </section>`;
+  const body = document.getElementById("chatBody"); body.scrollTop = body.scrollHeight;
+}
+
+function bindChat(el) {
+  el.addEventListener("click", e => {
+    const t = e.target.closest("[data-chatclose],[data-chatq]"); if (!t) return;
+    if (t.dataset.chatclose) { if (!chat.busy) { chat = null; renderChat(); } return; }
+    askChat(t.dataset.chatq);
+  });
+  el.addEventListener("submit", e => { e.preventDefault(); const i = document.getElementById("chatInput"); askChat(i.value); });
+  el.addEventListener("keydown", e => { if (e.target.id === "chatInput" && e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); askChat(e.target.value); } });
+}
+
+async function askChat(q) {
+  q = (q || "").trim(); if (!q || !chat || chat.busy) return;
+  if (!AI_URL) {
+    const prompt = `다음 성경 말씀에 대해 질문이 있어요. 처음 믿는 사람도 이해할 수 있게 쉽고 따뜻하게 설명해 주세요.\n\n${chat.passage}\n\n질문: ${q}`;
+    window.open("https://claude.ai/new?q=" + encodeURIComponent(prompt), "_blank");
+    return;
+  }
+  const i = document.getElementById("chatInput"); if (i) i.value = "";
+  chat.msgs.push({ role: "user", content: q });
+  const ans = { role: "assistant", content: "" };
+  chat.msgs.push(ans); chat.busy = true; renderChat();
+  const cur = chat;
+  try {
+    const r = await fetch(AI_URL, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ passage: cur.passage, messages: cur.msgs.slice(0, -1).filter(m => !m.error && m.content) }) });
+    if (!r.ok) { let m = "답을 받지 못했어요."; try { m = (await r.json()).error || m; } catch (e) {} throw new Error(m); }
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = "", stop = null, lastDraw = 0;
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const block = buf.slice(0, i); buf = buf.slice(i + 2);
+        const line = block.split("\n").find(l => l.startsWith("data:")); if (!line) continue;
+        let ev; try { ev = JSON.parse(line.slice(5)); } catch (e) { continue; }
+        if (ev.type === "content_block_delta" && ev.delta && ev.delta.type === "text_delta") ans.content += ev.delta.text;
+        else if (ev.type === "message_delta" && ev.delta && ev.delta.stop_reason) stop = ev.delta.stop_reason;
+        else if (ev.type === "error") throw new Error("답하는 중에 문제가 생겼어요. 다시 물어봐 주세요.");
+      }
+      if (chat === cur && Date.now() - lastDraw > 120) { lastDraw = Date.now(); renderChat(); }
+    }
+    if (stop === "refusal") ans.content += (ans.content ? "\n\n" : "") + "(이 질문에는 답하기 어려워요. 다르게 물어봐 주세요.)";
+    if (!ans.content.trim()) ans.content = "답이 비어 있어요. 다시 물어봐 주세요.";
+  } catch (err) {
+    ans.content = (ans.content ? ans.content + "\n\n" : "") + "⚠ " + (err.message === "Failed to fetch" ? "인터넷 연결을 확인해 주세요." : err.message);
+    ans.error = true;
+  }
+  // 실패한 질문과 답은 다음 질문 때 서버로 보내지 않아요
+  if (ans.error) cur.msgs[cur.msgs.length - 2].error = true;
+  cur.busy = false;
+  if (chat === cur) renderChat();
+}
