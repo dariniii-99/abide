@@ -1,0 +1,24 @@
+// Abide 알림 서버 설정. Cloudflare 대시보드에서 이 GitHub 저장소를 연결하면 자동으로 올라가요.
+// 비밀 값 VAPID_PRIVATE_KEY 는 여기 쓰지 않고 대시보드의 Variables and Secrets 에 넣어요.
+{
+  "name": "abide-push",
+  "main": "src/index.js",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "durable_objects": {
+    "bindings": [
+      { "name": "STORE", "class_name": "Store" },
+      { "name": "SENDER", "class_name": "Sender" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Store", "Sender"] }],
+  "vars": {
+    "VAPID_PUBLIC_KEY": "BDWSGkb3n_WavfA11t1roXM7v2KTqVx1SzUTXVXDN-xpqgZZYaoP96N7SPt82BQ2eBGD52HtwO30xma2UMqIsrA",
+    "VAPID_SUBJECT": "https://dariniii-99.github.io/abide/",
+    "ALLOWED_ORIGINS": "https://dariniii-99.github.io",
+    "FIREBASE_PROJECT": "abide-3ace7",
+    "FIREBASE_API_KEY": "AIzaSyCcjJmZ9QmDAeLvodf5EisIu32Gl0vaQ0Y"
+  },
+  "observability": { "enabled": true }
+}

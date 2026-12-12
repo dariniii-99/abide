@@ -448,6 +448,7 @@ async function renderQT() {
     <div class="card" style="display:flex;flex-direction:column;gap:8px"><h3>QT 알림</h3>
       <p class="hint">이 시간이 지나도 오늘 QT를 안 했으면 모든 화면 맨 위에 빨간 알림이 떠요.</p>
       <div class="chips">${[6, 7, 9, 12, 18, 20, 21, 22].map(hh => `<button class="chip" data-remind="${hh}" aria-pressed="${(S.qtRemind == null ? 20 : S.qtRemind) === hh}">${hh < 12 ? "오전 " + hh : hh === 12 ? "오후 12" : "오후 " + (hh - 12)}시</button>`).join("")}</div></div>
+    ${pushCard()}
     ${IS_ADMIN || (LOCAL_ADMIN && CLOUD !== "on") ? `<button class="btn" data-qtupload="1">QT 일정 올리기 (관리자)</button>` : ""}`;
   view.innerHTML = h;
 }
@@ -494,6 +495,7 @@ function renderEvents() {
   const t = today(), list = occurrences(t, addDays(t, 90));
   let h = summary();
   h += `<div class="card" style="display:flex;flex-direction:column;gap:4px"><h2>선교회 일정</h2><p class="hint">앞으로 3개월 동안의 모임과 행사예요. 관리자가 올리면 여기에 바로 나타나요.</p></div>`;
+  h += pushCard();
   if (!list.length) h += `<div class="card"><p class="hint">예정된 일정이 아직 없어요.</p></div>`;
   let month = "";
   list.forEach(e => {
@@ -510,6 +512,82 @@ function renderEvents() {
       </div></div>`;
   });
   view.innerHTML = h;
+}
+/* ---------- 알림: 매일 아침 오늘 일정 · 내 QT 시간 10분 전 (웹 푸시) ---------- */
+// 휴대폰의 알림 주소(구독)와 설정을 알림 서버(config.js의 push.endpoint)에 보내 두면,
+// 서버가 5분마다 확인해서 시간이 되면 알림을 보내요. 설정은 기기마다 따로예요.
+const PUSH_URL = ((CONFIG.push || {}).endpoint || "").replace(/\/+$/, "");
+const PUSH_KEY = "abide-push";
+let pushState = "unknown"; // unknown · unsupported · needinstall · off · on · denied · busy
+let P = { ev: true, qt: "07:00", qtOn: true };
+try { Object.assign(P, JSON.parse(localStorage.getItem(PUSH_KEY)) || {}); } catch (e) {}
+function savePush() { try { localStorage.setItem(PUSH_KEY, JSON.stringify(P)); } catch (e) {} }
+const IS_IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+function b64uToBytes(s) { const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)); return Uint8Array.from(b, c => c.charCodeAt(0)); }
+async function checkPush() {
+  if (!PUSH_URL || !CONFIG.push.vapidPublicKey || !("serviceWorker" in navigator)) { pushState = "unsupported"; return; }
+  if (!("PushManager" in window) || !("Notification" in window)) { pushState = IS_IOS && !isStandalone() ? "needinstall" : "unsupported"; return; }
+  if (Notification.permission === "denied") { pushState = "denied"; return; }
+  try {
+    const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription();
+    pushState = sub && P.on ? "on" : "off";
+    if (sub && P.on) pushSave(sub, true); // 서버의 설정을 최신으로 (조용히)
+  } catch (e) { pushState = "off"; }
+}
+async function pushApi(path, body) {
+  const r = await fetch(PUSH_URL + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(path + " " + r.status);
+  return r.json();
+}
+function pushTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Seoul"; } catch (e) { return "Asia/Seoul"; } }
+async function pushSave(sub, quiet) {
+  try {
+    sub = sub || await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (!sub) return false;
+    await pushApi("/sub", { subscription: sub.toJSON(), tz: pushTz(), ev: !!P.ev, evTime: "07:00", qt: P.qtOn ? P.qt : "" });
+    if (!quiet) toast("알림 설정을 저장했어요");
+    return true;
+  } catch (e) { if (!quiet) toast("저장하지 못했어요. 인터넷을 확인해 주세요."); return false; }
+}
+async function pushOn() {
+  pushState = "busy"; rerender();
+  try {
+    if (await Notification.requestPermission() !== "granted") { pushState = Notification.permission === "denied" ? "denied" : "off"; rerender(); return; }
+    const reg = await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uToBytes(CONFIG.push.vapidPublicKey) });
+    P.on = true; savePush();
+    if (!(await pushSave(sub, true))) throw new Error("save");
+    pushState = "on"; toast("알림을 켰어요");
+  } catch (e) { P.on = false; savePush(); await checkPush(); toast("알림을 켜지 못했어요. 잠시 뒤 다시 해 주세요."); }
+  rerender();
+}
+async function pushOff() {
+  try {
+    const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription();
+    if (sub) { pushApi("/unsub", { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+  } catch (e) {}
+  P.on = false; savePush(); pushState = "off"; toast("알림을 껐어요"); rerender();
+}
+async function pushTest() {
+  try { const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); await pushApi("/test", { endpoint: sub.endpoint }); toast("테스트 알림을 보냈어요"); }
+  catch (e) { toast("보내지 못했어요. 알림을 껐다가 다시 켜 주세요."); }
+}
+let pushSaveTimer = null;
+function pushChanged() { savePush(); if (pushState === "on") { clearTimeout(pushSaveTimer); pushSaveTimer = setTimeout(() => pushSave(), 600); } }
+function pushCard() {
+  if (pushState === "unknown" || pushState === "unsupported") return "";
+  const head = `<h3>🔔 휴대폰 알림</h3>`;
+  if (pushState === "needinstall") return `<div class="card" style="display:flex;flex-direction:column;gap:8px">${head}<p class="hint">아이폰은 <b>홈 화면에 추가한 Abide 앱</b>에서만 알림을 받을 수 있어요. 사파리 공유 버튼(□↑) → '홈 화면에 추가' 후, 홈 화면의 Abide에서 알림을 켜 주세요.</p></div>`;
+  if (pushState === "denied") return `<div class="card" style="display:flex;flex-direction:column;gap:8px">${head}<p class="hint">알림이 막혀 있어요. 휴대폰 <b>설정 → 알림 → Abide</b>에서 '알림 허용'을 켠 뒤 앱을 다시 열어 주세요.</p></div>`;
+  const on = pushState === "on";
+  return `<div class="card" style="display:flex;flex-direction:column;gap:10px">${head}
+    <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="pushEv" ${P.ev ? "checked" : ""} style="margin-top:4px"> <span>📅 일정 있는 날 <b>아침 7시</b>에 오늘 일정 알려 주기</span></label>
+    <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="pushQtOn" ${P.qtOn ? "checked" : ""} style="margin-top:4px"> <span>🙏 내 QT 시간 <b>10분 전</b>에 알려 주기</span></label>
+    <div style="display:flex;gap:8px;align-items:center;padding-left:26px"><label class="hint" for="pushQt">내 QT 시간</label>
+      <input type="time" id="pushQt" value="${P.qt}" ${P.qtOn ? "" : "disabled"} style="font:inherit;font-size:16px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)"></div>
+    ${on ? `<p class="hint">알림이 켜져 있어요. 바꾼 내용은 바로 저장돼요.</p>
+      <div class="btn-row"><button class="btn" data-pushtest="1">테스트 알림 받기</button><button class="chip" data-pushoff="1">알림 끄기</button></div>`
+      : `<button class="btn primary" data-pushon="1" ${pushState === "busy" ? "disabled" : ""}>${pushState === "busy" ? "켜는 중…" : "알림 켜기"}</button>`}</div>`;
 }
 let evEdit = null;
 function adminEventsHtml() {
@@ -887,12 +965,21 @@ view.addEventListener("click", async e => {
   else if (d.install) { if (installEvt) { installEvt.prompt(); try { await installEvt.userChoice; } catch (err) {} installEvt = null; } }
   else if (d.hideinstall) { S.hideInstall = true; }
   else if (d.retryload) { for (const k in cache) delete cache[k]; }
+  else if (d.pushon) { pushOn(); return; }
+  else if (d.pushoff) { pushOff(); return; }
+  else if (d.pushtest) { pushTest(); return; }
   else return;
   save(); await render(); if (scrollTop) main.scrollTop = 0;
 });
 view.addEventListener("input", e => {
   if (e.target.id === "typed") copyText = e.target.value;
   if (e.target.id === "qtNote") { S.qtNote[qtSel] = e.target.value; save(); }
+});
+view.addEventListener("change", e => {
+  const id = e.target.id;
+  if (id === "pushEv") { P.ev = e.target.checked; pushChanged(); }
+  else if (id === "pushQtOn") { P.qtOn = e.target.checked; const q = document.getElementById("pushQt"); if (q) q.disabled = !P.qtOn; pushChanged(); }
+  else if (id === "pushQt" && /^\d{2}:\d{2}$/.test(e.target.value)) { P.qt = e.target.value; pushChanged(); }
 });
 view.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.dataset && e.target.dataset.blank) { e.preventDefault(); e.target.click(); } });
 
@@ -901,6 +988,9 @@ let lastDay = today();
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && today() !== lastDay) { lastDay = today(); qtSel = null; qtMonth = null; rerender(); } });
 
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+// 알림을 눌러 열면 일정 화면으로
+{ const m = location.search.match(/[?&]tab=(events|qt)\b/); if (m) { S.tab = m[1]; try { history.replaceState(null, "", location.pathname); } catch (e) {} } }
+checkPush().then(rerender);
 
 (async () => {
   try { BOOKS = await (await fetch("data/books.json")).json(); }

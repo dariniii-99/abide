@@ -12,6 +12,12 @@ window.ABIDE_CONFIG = {
   },
   admins: ["ayenandalin9928@gmail.com"],
   // 말씀 도우미(AI 채팅) 서버 주소. 비워 두면 질문을 담아 Claude 앱을 열어요.
-  ai: { endpoint: "" }
+  ai: { endpoint: "" },
   // 예) ai: { endpoint: "https://abide-ai.이름.workers.dev" }
+  // 휴대폰 알림 서버 (push 폴더의 Cloudflare Worker). 주소를 넣으면 일정·QT 화면에 알림 설정이 나타나요.
+  push: {
+    endpoint: "",
+    // 예) endpoint: "https://abide-push.이름.workers.dev"
+    vapidPublicKey: "BDWSGkb3n_WavfA11t1roXM7v2KTqVx1SzUTXVXDN-xpqgZZYaoP96N7SPt82BQ2eBGD52HtwO30xma2UMqIsrA"
+  }
 };
