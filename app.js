@@ -723,6 +723,7 @@ async function render() {
     else if (S.tab === "memo") await renderMemo();
     else if (S.tab === "events") renderEvents();
     else await renderQuiz();
+    askFab();
   } catch (e) {
     view.innerHTML = `<div class="card" style="display:flex;flex-direction:column;gap:10px"><h2>본문을 불러오지 못했어요</h2>
       <p style="margin:0;font-size:15px;color:var(--bad);word-break:break-all">오류 내용: ${esc((e && (e.name + ": " + e.message)) || String(e))}</p>
@@ -915,10 +916,14 @@ let chat = null; // { ref, passage, msgs: [{role, content}], busy }
 const AI_URL = ((window.ABIDE_CONFIG || {}).ai || {}).endpoint || "";
 const ASK_CHIPS = ["이 말씀이 무슨 뜻이에요?", "이 말씀의 배경을 알려 주세요", "오늘 내 삶에 어떻게 적용할 수 있을까요?"];
 
-async function openChat(b, c, v) {
+async function openChat(b, c, v, v2) {
   const rows = await getCh(b, c);
   let passage, ref;
-  if (v) {
+  if (v && v2 && v2 !== v) {
+    ref = shortRef(b, c, v) + "-" + v2;
+    passage = `${ref} (개역한글)\n` + rows.filter(r => r[0] >= v && r[0] <= v2).map(r => r[0] + " " + r[1]).join("\n");
+    if (passage.length > 2900) passage = passage.slice(0, 2900) + " …";
+  } else if (v) {
     const row = rows.find(x => x[0] === v);
     ref = shortRef(b, c, v);
     passage = `${ref} (개역한글) ${row[1]}` + (row[2] ? `\n${BOOKS[b].en || ""} ${c}:${v} (WEB) ${row[2]}` : "") + (row[3] ? `\n(Judson) ${row[3]}` : "");
@@ -932,8 +937,25 @@ async function openChat(b, c, v) {
   setTimeout(() => { const i = document.getElementById("chatInput"); if (i) i.focus(); }, 50);
 }
 
+// 오늘 QT·읽기 화면 오른쪽 아래에 늘 보이는 "말씀 묻기" 버튼
+function askFab() {
+  let f = document.getElementById("askFab");
+  const qp = S.tab === "qt" && !qtUpload && qtFor(qtSel || today()) && parsePassage(qtFor(qtSel || today()));
+  const show = !adminView && !copyTarget && !chat && ((S.tab === "read" && picker == null) || qp);
+  if (!show) { if (f) f.remove(); return; }
+  if (!f) {
+    f = document.createElement("button"); f.id = "askFab"; f.className = "ask-fab"; f.textContent = "💬 말씀 묻기";
+    f.addEventListener("click", () => {
+      const p = S.tab === "qt" && parsePassage(qtFor(qtSel || today()) || "");
+      if (p) openChat(p.b, p.c, p.v1 || 0, p.v2 || 0); else openChat(S.pos.b, S.pos.c, 0);
+    });
+    document.body.appendChild(f);
+  }
+}
+
 function renderChat() {
   let el = document.getElementById("chatSheet");
+  askFab();
   if (!chat) { if (el) el.remove(); document.body.classList.remove("chat-open"); return; }
   if (!el) { el = document.createElement("div"); el.id = "chatSheet"; el.className = "chat-wrap"; document.body.appendChild(el); bindChat(el); }
   document.body.classList.add("chat-open");

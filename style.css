@@ -146,3 +146,4 @@ body.chat-open { overflow: hidden; }
 .chat-form .btn { width: auto; white-space: nowrap; }
 .chat-note { margin: 6px 0 0; font-size: 11px; }
 .chat-form textarea { height: 46px; min-height: 46px; }
+.ask-fab { position: fixed; right: calc(16px + env(safe-area-inset-right)); bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 40; border: none; background: var(--fill); color: var(--on-fill); font-weight: 700; font-size: 15px; border-radius: 999px; padding: 12px 18px; box-shadow: 0 4px 14px rgba(0,0,0,.22); }
