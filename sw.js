@@ -1,6 +1,6 @@
 // Abide 서비스 워커: 앱 화면과 성경 본문을 휴대폰에 저장해서 인터넷이 없어도 열리게 해요.
 // 앱을 고쳐서 다시 올릴 때 VERSION 숫자를 올리면 휴대폰의 앱도 새 버전으로 바뀌어요.
-const VERSION = "abide-v2";
+const VERSION = "abide-v3";
 const SHELL = ["./", "index.html", "style.css", "config.js", "content.js", "app.js", "manifest.webmanifest",
   "data/books.json", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
 const BIBLE = "abide-bible-v1"; // 성경 본문은 바뀌지 않으니 따로 오래 보관해요
