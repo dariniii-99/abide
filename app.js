@@ -511,7 +511,63 @@ function renderEvents() {
         ${e.note ? `<p style="margin:2px 0 0;font-size:14px;white-space:pre-wrap">${esc(e.note)}</p>` : ""}
       </div></div>`;
   });
+  h += feedbackCard();
   view.innerHTML = h;
+}
+/* ---------- 의견 보내기: 누구나 앱에 대한 의견을 보내고, 관리자 화면에서 읽어요 ---------- */
+// 서버(Firestore)의 feedback 모음에 저장돼요. 보내는 건 누구나, 읽는 건 관리자만 할 수 있어요.
+const FB_MAX = 2000, FB_WAIT = 60 * 1000;
+let fbOpen = false, fbBusy = false, fbMsg = "", fbDraft = { text: "", name: "" };
+let FEEDBACK = null, fbUnsub = null; // 관리자만 받아요
+function feedbackCard() {
+  if (CLOUD !== "on") return "";
+  if (!fbOpen) return `<div class="card" style="display:flex;gap:12px;align-items:center"><div style="flex:1"><h3 style="margin:0">💌 의견 보내기</h3><p class="hint" style="margin:2px 0 0">앱을 쓰면서 좋았던 점, 불편한 점, 바라는 기능을 알려 주세요.</p></div><button class="btn primary" data-fbopen="1" style="white-space:nowrap">쓰기</button></div>`;
+  const inp = 'style="font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)"';
+  return `<div class="card" id="fbCard" style="display:flex;flex-direction:column;gap:8px">
+    <div class="qt-head"><h3 style="margin:0">💌 의견 보내기</h3><button class="chip" data-fbclose="1">닫기</button></div>
+    <p class="hint">관리자만 읽어요. 답장이 필요하면 이름이나 연락처를 함께 적어 주세요.</p>
+    <textarea id="fbText" maxlength="${FB_MAX}" placeholder="예) 암송 화면에서 글씨가 조금 더 컸으면 좋겠어요" style="font-family:var(--font-body);font-size:16px">${esc(fbDraft.text)}</textarea>
+    <input id="fbName" maxlength="40" autocomplete="name" placeholder="이름 (적지 않아도 돼요)" value="${esc(fbDraft.name)}" ${inp}>
+    ${fbMsg ? `<p class="note" style="color:var(--bad)">${esc(fbMsg)}</p>` : ""}
+    <button class="btn primary" data-fbsend="1"${fbBusy ? " disabled" : ""}>${fbBusy ? "보내는 중…" : "보내기"}</button></div>`;
+}
+async function sendFeedback() {
+  const t = document.getElementById("fbText"), n = document.getElementById("fbName");
+  const text = (t ? t.value : "").trim().slice(0, FB_MAX), name = (n ? n.value : "").trim().slice(0, 40);
+  if (!text) { fbMsg = "의견을 적어 주세요."; return; }
+  if (!DB) { fbMsg = "서버에 연결되지 않았어요. 인터넷을 확인해 주세요."; return; }
+  let last = 0; try { last = +localStorage.getItem("abide-fb-last") || 0; } catch (e) {}
+  if (Date.now() - last < FB_WAIT) { fbMsg = "조금 전에 보내셨어요. 1분 뒤에 다시 보내 주세요."; return; }
+  fbBusy = true; fbMsg = ""; render();
+  const data = { text, name, tab: S.tab, createdAt: firebase.firestore.FieldValue.serverTimestamp() };
+  const write = DB.collection("feedback").add(data).then(() => "ok", e => e);
+  // 인터넷이 끊겨 있으면 휴대폰에 두었다가 연결되면 보내요
+  const r = await Promise.race([write, new Promise(ok => setTimeout(() => ok("later"), 8000))]);
+  fbBusy = false;
+  if (r === "ok" || r === "later") {
+    try { localStorage.setItem("abide-fb-last", String(Date.now())); } catch (e) {}
+    fbOpen = false; fbDraft = { text: "", name: "" }; toast(r === "ok" ? "의견을 보냈어요. 고마워요!" : "인터넷이 연결되면 보내져요");
+  } else fbMsg = r && r.code === "permission-denied" ? "지금은 보낼 수 없어요. 잠시 뒤 다시 시도해 주세요." : "보내지 못했어요. 잠시 뒤 다시 시도해 주세요. (" + ((r && r.code) || r) + ")";
+}
+function watchFeedback() {
+  if (fbUnsub) { fbUnsub(); fbUnsub = null; }
+  FEEDBACK = null;
+  if (!DB || !IS_ADMIN) return;
+  fbUnsub = DB.collection("feedback").orderBy("createdAt", "desc").limit(300).onSnapshot(snap => {
+    FEEDBACK = snap.docs.map(d => { const v = d.data({ serverTimestamps: "estimate" }) || {}; return { id: d.id, text: String(v.text || ""), name: String(v.name || ""), at: v.createdAt && v.createdAt.toDate ? v.createdAt.toDate() : null }; });
+    rerender();
+  }, () => { FEEDBACK = "error"; rerender(); });
+}
+function fbWhen(d) { if (!d) return ""; return (d.getMonth() + 1) + "월 " + d.getDate() + "일 " + evTime(String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0")); }
+function adminFeedbackHtml() {
+  let h = `<div class="card" style="display:flex;flex-direction:column;gap:6px"><h3>사용자 의견</h3><p class="hint">일정 탭 맨 아래 "의견 보내기"로 들어온 의견이에요. 최근 것이 위에 있어요.</p></div>`;
+  if (FEEDBACK === "error") return h + `<div class="card"><p class="note" style="color:var(--bad)">의견을 불러오지 못했어요. Firebase 보안 규칙에 feedback 부분이 들어갔는지 확인해 주세요.</p></div>`;
+  if (!FEEDBACK) return h + `<div class="card"><p class="hint">불러오는 중…</p></div>`;
+  if (!FEEDBACK.length) return h + `<div class="card"><p class="hint">아직 들어온 의견이 없어요.</p></div>`;
+  return h + FEEDBACK.map(f => `<div class="card" style="display:flex;flex-direction:column;gap:6px">
+    <div style="display:flex;gap:8px;align-items:center"><b style="flex:1">${esc(f.name || "이름 없음")}</b><span class="hint">${esc(fbWhen(f.at))}</span></div>
+    <p style="margin:0;font-size:15px;white-space:pre-wrap;word-break:break-word">${esc(f.text)}</p>
+    <button class="chip" data-fbdel="${esc(f.id)}" style="align-self:flex-end">삭제</button></div>`).join("");
 }
 /* ---------- 알림: 매일 아침 오늘 일정 · 내 QT 시간 10분 전 (웹 푸시) ---------- */
 // 휴대폰의 알림 주소(구독)와 설정을 알림 서버(config.js의 push.endpoint)에 보내 두면,
@@ -657,7 +713,7 @@ async function initCloud() {
   AUTH.onAuthStateChanged(async u => {
     UID = u ? u.uid : null; USER_EMAIL = u ? (u.email || "").toLowerCase() : null;
     IS_ADMIN = !!(USER_EMAIL && (CONFIG.admins || []).map(x => String(x).toLowerCase()).includes(USER_EMAIL));
-    showAdminBtn(); rerender();
+    showAdminBtn(); watchFeedback(); rerender();
     if (!UID) return;
     try {
       const st = await DB.doc("data/users/" + UID + "/state").get();
@@ -747,14 +803,15 @@ function renderAdmin() {
             <input id="adEmail" type="email" autocomplete="username" placeholder="관리자 이메일" style="font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)">
             <input id="adPw" type="password" autocomplete="current-password" placeholder="비밀번호" style="font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)">
             <button class="btn primary" type="submit">로그인</button></form></details>`}
-      ${adminMsg ? `<p class="note" style="color:var(--bad)">${esc(adminMsg)}</p>` : ""}</div>`;
+      ${adminMsg ? `<p class="note" style="color:var(--bad)">${esc(adminMsg)}</p>` : ""}</div>
+      <div class="card" style="display:flex;gap:12px;align-items:center"><div style="flex:1"><h3 style="margin:0">💌 의견 보내기</h3><p class="hint" style="margin:2px 0 0">로그인하지 않아도 보낼 수 있어요.</p></div><button class="btn" data-fbgo="1" style="white-space:nowrap">쓰기</button></div>`;
     return;
   }
   let h = `<div class="card" style="display:flex;flex-direction:column;gap:8px">
     <div class="qt-head"><h2>관리자</h2><button class="chip" data-adminclose="1">닫기</button></div>
     <p class="hint">서버: ${CLOUD === "on" ? (IS_ADMIN ? "연결됨 · 여기서 고친 내용은 모든 사용자에게 바로 반영돼요" : "연결됨 · 읽기 전용") : CLOUD === "connecting" ? "연결 중…" : "연결 안 됨 · 이 기기에서만 확인할 수 있어요"}</p>
     ${adminMsg ? `<p class="note" style="color:var(--bad)">${esc(adminMsg)}</p>` : ""}
-    <div class="chips">${[["notice", "공지"], ["events", "선교회 일정"], ["qt", "QT 일정"], ["course", "암송 과정"], ["note", "장 설명"]].map(([k, l]) => `<button class="chip" data-adminsec="${k}" aria-pressed="${adminSec === k}">${l}</button>`).join("")}</div>
+    <div class="chips">${[["notice", "공지"], ["events", "선교회 일정"], ["qt", "QT 일정"], ["course", "암송 과정"], ["note", "장 설명"], ["feedback", "의견" + (Array.isArray(FEEDBACK) && FEEDBACK.length ? " " + FEEDBACK.length : "")]].map(([k, l]) => `<button class="chip" data-adminsec="${k}" aria-pressed="${adminSec === k}">${l}</button>`).join("")}</div>
     ${UID ? `<button class="chip" data-signout="1" style="align-self:flex-start">로그아웃 (${esc(USER_EMAIL || "")})</button>` : ""}</div>`;
   if (adminSec === "notice") {
     h += `<div class="card" style="display:flex;flex-direction:column;gap:8px"><h3>공지</h3><p class="hint">모든 화면 맨 위에 보여요. 비워서 저장하면 내려가요.</p>
@@ -762,6 +819,8 @@ function renderAdmin() {
       <button class="btn primary" data-adsave="notice">공지 저장</button></div>`;
   } else if (adminSec === "events") {
     h += adminEventsHtml();
+  } else if (adminSec === "feedback") {
+    h += adminFeedbackHtml();
   } else if (adminSec === "qt") {
     const months = Object.keys(REMOTE.qt).sort();
     h += `<div class="card" style="display:flex;flex-direction:column;gap:8px"><h3>올라간 QT 일정</h3>
@@ -960,6 +1019,11 @@ view.addEventListener("click", async e => {
       if (await adminWrite("courses/" + id, courseToDb({ name, desc, groups: r.groups }, order), "과정을 저장했어요")) adminCourse = id;
     }
   }
+  else if (d.fbgo) { adminView = false; S.tab = "events"; save(); fbOpen = true; fbMsg = ""; await render(); const t = document.getElementById("fbText"); if (t) { t.scrollIntoView({ block: "center" }); t.focus(); } return; }
+  else if (d.fbopen) { fbOpen = true; fbMsg = ""; await render(); const t = document.getElementById("fbText"); if (t) { t.scrollIntoView({ block: "center" }); t.focus(); } return; }
+  else if (d.fbclose) { fbOpen = false; fbMsg = ""; }
+  else if (d.fbsend) { if (document.activeElement) document.activeElement.blur(); await sendFeedback(); }
+  else if (d.fbdel) { if (CLOUD === "on") await adminWrite("feedback/" + d.fbdel, null, "의견을 지웠어요"); }
   else if (d.signin) { signIn(); return; }
   else if (d.signout) { if (AUTH) await AUTH.signOut(); adminView = false; }
   else if (d.install) { if (installEvt) { installEvt.prompt(); try { await installEvt.userChoice; } catch (err) {} installEvt = null; } }
@@ -973,6 +1037,8 @@ view.addEventListener("click", async e => {
 });
 view.addEventListener("input", e => {
   if (e.target.id === "typed") copyText = e.target.value;
+  if (e.target.id === "fbText") fbDraft.text = e.target.value;
+  if (e.target.id === "fbName") fbDraft.name = e.target.value;
   if (e.target.id === "qtNote") { S.qtNote[qtSel] = e.target.value; save(); }
 });
 view.addEventListener("change", e => {

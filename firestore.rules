@@ -12,6 +12,16 @@ service cloud.firestore {
       allow read: if col in ['app', 'qt', 'courses', 'notes', 'events'];
       allow write: if col in ['app', 'qt', 'courses', 'notes', 'events'] && isAdmin();
     }
+    // 사용자 의견: 누구나 보낼 수 있고(글자 수 제한), 읽기·지우기는 관리자만
+    match /feedback/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['text', 'name', 'tab', 'createdAt'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 2000
+        && (!('name' in request.resource.data) || (request.resource.data.name is string && request.resource.data.name.size() <= 40))
+        && (!('tab' in request.resource.data) || (request.resource.data.tab is string && request.resource.data.tab.size() <= 20))
+        && request.resource.data.createdAt == request.time;
+      allow read, delete: if isAdmin();
+    }
     // 각 사람의 QT·암송 기록: 본인만
     match /data/users/{uid}/state {
       allow read, write: if request.auth != null && request.auth.uid == uid;
